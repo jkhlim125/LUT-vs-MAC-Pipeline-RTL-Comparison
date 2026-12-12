@@ -1,39 +1,35 @@
-# LUT vs MAC Inference Pipeline — RTL + Cycle-Accurate Latency
+# LUT vs MAC Inference Pipeline
 
-Two hardware inference pipelines in Verilog — **LUT-based** (lookup-table) and **MAC-based**
-(multiply-accumulate) — processing the same input under identical control, so the only variable is
-the datapath. Latency is measured from real signal events, not assumed pipeline depth.
+**Portfolio page:** https://jkhlim125.github.io/project-pipeline.html
+
+Two small inference pipelines in Verilog that differ only in the scoring stage. One scores with a lookup table (LUT) and the other with multiply-accumulate (MAC) operations. Both receive the same input and control signals, and the testbench logs how many clock cycles each takes to produce its output.
 
 ## Result
 
-**LUT = 4 cycles, MAC = 5 cycles — the same +1 across all 18 runs** (`results/comparison_results.csv`,
-every row `4,5`). The extra cycle is traceable to exactly one added register stage in the MAC
-scoring datapath (`rtl/class_scoring_neuron_mac.v`). Small, but cleanly controlled and verified.
+The LUT pipeline produces its output in 4 cycles and the MAC pipeline in 5, for all 18 simulated inputs (`results/comparison_results.csv`, every row is `4,5`). The extra cycle comes from one register between the multiply step and the accumulate step of the MAC scoring neuron (`rtl/class_scoring_neuron_mac.v`).
 
 ![Event-based latency: latency_lut=4, latency_mac=5](results/latency_comparsion.png)
 
-The LUT output asserts `out_valid` one cycle before the MAC output; `latency_lut` settles to 4 and
-`latency_mac` to 5.
+In the waveform, the LUT output-valid signal rises one cycle before the MAC one.
 
 ## How latency is measured
 
-Event-based, one transaction per run to guarantee correct pairing:
+The testbench sends one transaction per run, so each output is paired with its input. Latency is the number of clock cycles from the rising edge of `in_valid` to the rising edge of `out_valid` of each pipeline, and each run is logged as `run_id, latency_lut, latency_mac`.
 
 ```
 start = rising edge of in_valid
-end   = out_valid_lut  → latency_lut
-        out_valid_mac  → latency_mac
-latency = end_cycle − start_cycle          # logged as run_id, latency_lut, latency_mac
+end   = out_valid_lut  -> latency_lut
+        out_valid_mac  -> latency_mac
+latency = end_cycle - start_cycle
 ```
-
-This measures the real signal timing rather than trusting the designed depth — the point of the project.
 
 ## Datapath
 
 ```
-Input → Register → Feature extraction → Scoring → Aggregation → Decision → Output
-                                          └─ MAC path adds one registered stage here (+1 cycle)
+Input -> Register -> Feature extraction -> Scoring -> Aggregation -> Decision -> Output
 ```
+
+The input register, feature layer, aggregation, decision logic and output register are the same RTL in both pipelines. Only the scoring stage differs, and the MAC version registers the products before summing them.
 
 ![Pipeline overview](results/pipeline_overview.png)
 
@@ -41,20 +37,20 @@ Input → Register → Feature extraction → Scoring → Aggregation → Decisi
 |---|---|
 | ![LUT path](results/lut_path.png) | ![MAC path](results/mac_path.png) |
 
-## Modules
+## Files
 
 ```
 rtl/
-  inference_top.v / inference_top_mac.v   top level, instantiates both pipelines
-  lut_feature_layer.v / _neuron.v         LUT feature extraction
-  class_scoring_layer.v / _neuron.v       LUT scoring
-  class_scoring_layer_mac.v / _neuron_mac.v   MAC scoring (the extra register stage)
-  class_aggregator.v · decision_logic.v
+  inference_top.v, inference_top_mac.v          top levels of the two pipelines
+  lut_feature_layer.v, lut_feature_neuron.v     feature extraction (LUT)
+  class_scoring_layer.v, class_scoring_neuron.v scoring (LUT)
+  class_scoring_layer_mac.v, class_scoring_neuron_mac.v   scoring (MAC, with the extra register)
+  class_aggregator.v, decision_logic.v
 tb/
-  inference_top_tb.v                      drives one transaction per run, logs latency
+  inference_top_tb.v                            one transaction per run, logs latency
 results/
-  comparison_results.csv                  18 runs, all 4 vs 5
-  *.png                                   waveforms
+  comparison_results.csv                        18 runs, 4 cycles (LUT) and 5 cycles (MAC) in each
+  *.png                                         figures
 ```
 
 ## Run
@@ -65,8 +61,8 @@ vvp simv
 gtkwave wave.vcd      # optional, to inspect signals
 ```
 
-## Takeaways
+## Limits
 
-- Pipeline depth determines latency — and it must be measured from real events, not assumed.
-- Valid-signal alignment is critical in multi-stage pipelines.
-- A one-register structural change produces a deterministic, measurable +1 cycle.
+- Clock frequency, area, power and throughput were not compared, so the result does not show that LUT inference is faster in general.
+- Results come from RTL simulation only.
+- The MAC scoring weights are small fixed constants in `class_scoring_neuron_mac.v`, not a trained model.
